@@ -1,0 +1,1478 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<script>
+/* ==========================================================================
+   GALAVANT GO — THE RULES
+   Edit anything in this object. All temperatures are °C, all speeds km/h,
+   whatever units are shown on screen.
+   Materials: wool, cotton, linen, denim, leather, suede, silk, synthetics
+   Outerwear: raincoat, wool coat, padded coat, trench, denim jacket, blazer
+   ========================================================================== */
+const RULES = {
+
+  // The three slots shown for today. from is included, to is not.
+  slots: [
+    { name: "Morning", from: 6,  to: 12, label: "6am–12pm" },
+    { name: "Daytime", from: 12, to: 18, label: "12pm–6pm" },
+    { name: "Evening", from: 18, to: 23, label: "6pm–11pm" }
+  ],
+
+  // Added to the "feels like" figure before choosing a band.
+  runs: { warm: 3, neutral: 0, cold: -3 },
+
+  // First and second half of a slot differing by more than this
+  // are reported, and you are dressed for the colder one.
+  splitC: 6,
+
+  // Bands are read top to bottom. The first whose belowC is above the
+  // temperature wins. materials and outer are in order of preference.
+  bands: [
+    { belowC: 3,  word: "freezing", insulate: true,  fallback: "Every warm layer.",
+      materials: ["wool", "synthetics", "denim", "leather", "cotton"],
+      outer:     ["padded coat", "wool coat"],
+      avoid:     ["linen", "silk"] },
+    { belowC: 9,  word: "cold",     insulate: true,  fallback: "Warm layers.",
+      materials: ["wool", "denim", "leather", "synthetics", "cotton"],
+      outer:     ["wool coat", "padded coat", "trench", "denim jacket"],
+      avoid:     ["linen", "silk"] },
+    { belowC: 15, word: "cool",     insulate: false, fallback: "Layers.",
+      materials: ["wool", "denim", "cotton", "leather", "suede"],
+      outer:     ["trench", "wool coat", "blazer", "denim jacket"],
+      avoid:     ["linen"] },
+    { belowC: 20, word: "mild",     insulate: false, fallback: "Light layers.",
+      materials: ["cotton", "denim", "silk", "suede", "linen"],
+      outer:     ["denim jacket", "blazer", "trench"],
+      avoid:     [] },
+    { belowC: 26, word: "warm",     insulate: false, fallback: "Something light.",
+      materials: ["cotton", "linen", "silk", "denim"],
+      outer:     [],
+      avoid:     ["wool"] },
+    { belowC: Infinity, word: "hot", insulate: false, fallback: "The lightest thing you own.",
+      materials: ["linen", "cotton", "silk"],
+      outer:     [],
+      avoid:     ["wool", "leather", "denim", "synthetics"] }
+  ],
+
+  rain: {
+    probabilityPct: 50,   // an hour counts as wet at this chance...
+    mm: 0.2,              // ...or at this much precipitation
+    snowAtOrBelowC: 1,
+    outer: ["raincoat", "trench", "padded coat"],
+    leaveAtHome: ["suede", "leather"]
+  },
+
+  // Used when it is wet at or below rain.snowAtOrBelowC.
+  snow: {
+    wear:  "waterproof boots",
+    avoid: ["suede", "leather soles", "canvas shoes"]
+  },
+
+  // Cold layers, on the coldest slot's feel, rounded as shown.
+  cold: {
+    scarfAtOrBelowC: 5,
+    hatGlovesAtOrBelowC: 0,
+    thermalAtOrBelowC: -5,
+    paddedNotRaincoatAtOrBelowC: 0
+  },
+
+  maxWearItems: 5,
+
+  /* HEADLINE BANK. Order of choice: a dated line whose tag matches today,
+     then a line for the condition, then a generic one. Snow days always
+     use freezingSnowy. Tags: {cold} {wet} {sunny} {windy} {any}.
+     Lines naming winter, December or January show north of the equator only. */
+  headlineRules: {
+    coldTagAtOrBelowC: 8,
+    stormGustKmh: 75,
+    fogMinHours: 3
+  },
+
+  genericHeadlines: [
+    "Weather's doing things. Dress accordingly.",
+    "Forecast uncertain. Outfit needn't be.",
+    "Outside has opinions. Bring a coat.",
+    "Dress for the plot, not the forecast.",
+    "Dress sensibly. Nobody needs a subplot.",
+    "Something is happening outside. Bring layers."
+  ],
+
+  conditionHeadlines: {
+    freezingSnowy: [
+      "Snow day. Boots on, suede off.",
+      "Snow day. Narnia called, wear boots.",
+      "Properly freezing. Coat on, heroics off.",
+      "Snow falling. Wool is not optional.",
+      "Ice outside. Leave the delicate footwear.",
+      "Arctic conditions. Even the scarf needs a scarf."
+    ],
+    freezingDry: [
+      "Frosty out. Bring the substantial coat.",
+      "Freezing outside. Ankles are not worth it.",
+      "Dry cold. Think Nordic, dress accordingly.",
+      "{sunny} Freezing and bright. Sunglasses, scarf, no arguments."
+    ],
+    coldWet: [
+      "Cold rain. Waterproofs before good intentions.",
+      "Miserable outside. Leave the nice shoes.",
+      "Wet and cold. Hood up, dignity intact.",
+      "Rain incoming. Umbrella, boots, lowered expectations."
+    ],
+    coldDry: [
+      "Crisp outside. Knitwear makes the argument.",
+      "Cold day. Bring the proper coat.",
+      "{sunny} Cold and clear. Wool earns its keep."
+    ],
+    coolWindy: [
+      "Breezy outside. Secure the loose ends.",
+      "Windy day. Hats need a plan.",
+      "Cool breeze. Bring a proper scarf.",
+      "Gusty out. Nothing that billows dramatically."
+    ],
+    mildWindy: [
+      "Mild but blowy. Hold on to your layers.",
+      "Breezy and mild. Hair will lose this one."
+    ],
+    mildDry: [
+      "Mild outside. Light layers, sensible shoes.",
+      "Pleasant enough. Retire the winter armour.",
+      "Dry and mild. Cardigan territory.",
+      "Comfortable outside. Don't overthink the outfit."
+    ],
+    mildRainy: [
+      "Light rain. Keep the umbrella handy.",
+      "Mild showers. A decent jacket will do.",
+      "Rain about. Leave the suede indoors.",
+      "Damp outside. Hair has other plans."
+    ],
+    warmSunny: [
+      "Sunshine. Sunglasses and something breathable.",
+      "Warm outside. Put the heavy layers away.",
+      "Sunny day. Linen has entered the conversation.",
+      "Summer's auditioning. Bring the sunglasses."
+    ],
+    warmRainy: [
+      "Warm and wet. Linen will not forgive you.",
+      "Summer showers. Shoes you can sacrifice.",
+      "Warm rain. Light layers, low expectations."
+    ],
+    hotHumid: [
+      "Muggy outside. Loose clothing, low expectations.",
+      "Hot and sticky. Natural fibres, please.",
+      "Humid today. Hair does what it likes.",
+      "Tropical outside. Avoid unnecessary layers."
+    ],
+    frizz: [
+      "Frizz warning. Hair is going full Monica Geller in Barbados.",
+      "Frizz warning. Think Monica in Barbados.",
+      "Dew point climbing. Hair has plans, none yours.",
+      "Frizz likely. Silk scarf, low expectations.",
+      "Humid enough to rebel. Pack a scrunchie."
+    ],
+    hotDry: [
+      "Baking outside. Linen and sensible coverage.",
+      "Proper heat. Light fabrics, loose fits.",
+      "Hot and dry. Keep it breathable.",
+      "Scorching today. Shade is part of the outfit."
+    ],
+    storm: [
+      "Storm warning. Secure everything that moves.",
+      "Wild weather. Leave the umbrella at home.",
+      "Serious gusts. Nothing floaty, nothing flimsy.",
+      "Gale warning. Dorothy would stay in."
+    ],
+    fog: [
+      "Foggy out. Wear something vaguely visible.",
+      "Thick fog. Sensible shoes, brighter colours.",
+      "Misty outside. Save the dramatic entrance.",
+      "Low visibility. Leave the all-grey ensemble."
+    ]
+  },
+
+  // from/to are month-day. nth is [month, weekday (0 = Sunday), which one].
+  datedHeadlines: [
+    // Advent
+    { from: "12-01", to: "12-23", lines: [
+      "{cold} Advent frost. Wool season has officially arrived.",
+      "{wet} December drizzle. Wrap up, the countdown continues." ] },
+    // Christmas Eve
+    { from: "12-24", lines: [
+      "{cold} Christmas Eve chill. Dress for the journey.",
+      "{any} Festive weather. Cosy layers, presentable trousers." ] },
+    // Christmas Day
+    { from: "12-25", lines: [
+      "{any} Christmas morning. Knitwear and strategic eating.",
+      "{any} Christmas dinner. Elasticated waistbands are acceptable." ] },
+    // 26 December
+    { from: "12-26", lines: [
+      "{cold} Boxing Day chill. Pyjamas remain in contention.",
+      "{cold} Boxing Day frost. Coat on, leftovers secured." ] },
+    // 27 December
+    { from: "12-27", lines: [
+      "{wet} Winter drizzle. The festivities require waterproofs.",
+      "{any} Third day of Christmas. Another layer, perhaps." ] },
+    // 28 December
+    { from: "12-28", lines: [
+      "{cold} December cold. Channel your inner Scrooge.",
+      "{sunny} Winter sunshine. Sunglasses, even between leftovers." ] },
+    // 29 December
+    { from: "12-29", lines: [
+      "{cold} Frosty morning. Wool before the walk.",
+      "{any} Twelfth Night approaching. Keep the good coat handy." ] },
+    // 30 December
+    { from: "12-30", lines: [
+      "{cold} Year-end chill. Dress for unfinished business.",
+      "{windy} December wind. Secure the scarf, contemplate the year." ] },
+    // 31 December
+    { from: "12-31", lines: [
+      "{cold} New Year's Eve frost. Sequins need sensible shoes.",
+      "{cold} Midnight frost. Sequins under something substantial.",
+      "{wet} New Year's Eve rain. Party shoes need protection.",
+      "{any} Midnight approaching. Coat over the party outfit.",
+      "{any} Midnight countdown. Warm layers, cold hands, great photos." ] },
+    // 1 January
+    { from: "01-01", lines: [
+      "{wet} New Year's Day rain. Start with waterproofs.",
+      "{wet} January drizzle. Start gently, dress sensibly.",
+      "{cold} January frost. Resolution one: dress warmly.",
+      "{any} New year. Same coat, better intentions.",
+      "{any} New Year's Day. Gentle layers, no big decisions." ] },
+    // 2 January
+    { from: "01-02", lines: [
+      "{cold} January chill. The festive slippers can wait.",
+      "{wet} Winter drizzle. Bring boots, abandon optimism." ] },
+    // 3 January
+    { from: "01-03", lines: [
+      "{cold} Cold snap. Wool is having a moment.",
+      "{windy} January wind. Keep the scarf under control." ] },
+    // 4 January
+    { from: "01-04", lines: [
+      "{sunny} Winter sunshine. Sunglasses, despite the calendar.",
+      "{cold} January cold. Layer like it's a period drama." ] },
+    // 5 January
+    { from: "01-05", lines: [
+      "{cold} January frost. Main character coat required.",
+      "{any} Twelfth Night. Keep the glamour, add wool." ] },
+    // 6 January
+    { from: "01-06", lines: [
+      "{cold} Epiphany chill. Make the coat magnificent.",
+      "{cold} Epiphany frost. The decorations can wait; layer up." ] },
+    // Burns Night
+    { from: "01-25", country: "GB", lines: [
+      "{cold} Burns Night frost. Tartan and proper wool.",
+      "{cold} January chill. Dress for the haggis." ] },
+    // Valentine's Day
+    { from: "02-14", lines: [
+      "{cold} Valentine's frost. Romance requires a decent coat.",
+      "{wet} February rain. Love is patient, suede isn't." ] },
+    // First day of spring
+    { from: "03-20", southFrom: "09-22", lines: [
+      "{any} First day of spring. Groundbreaking. Wear a raincoat.",
+      "{wet} Spring has arrived. Groundbreaking. Raincoat on.",
+      "{sunny} Spring, apparently. Sunglasses, and keep the coat nearby." ] },
+    // May Day
+    { from: "05-01", lines: [
+      "{sunny} May sunshine. Lighter layers, brighter outlook.",
+      "{wet} May showers. Festival spirit, waterproof footwear." ] },
+    // Midsummer
+    { from: "06-21", northOnly: true, lines: [
+      "{sunny} Midsummer sunshine. Linen has the leading role.",
+      "{any} Longest day. Sunglasses and very little layering." ] },
+    // Halloween
+    { from: "10-31", lines: [
+      "{cold} Halloween chill. Costume first, thermals underneath.",
+      "{wet} October rain. Even witches need waterproof boots." ] },
+    // Bonfire Night
+    { from: "11-05", country: "GB", lines: [
+      "{cold} Bonfire Night frost. Gloves are not optional.",
+      "{cold} November chill. Wrap up before the fireworks." ] },
+    // Black Friday
+    { nth: [11, 4, 4], plusDays: 1, lines: [
+      "{wet} Black Friday rain. Comfortable shoes, strategic layers.",
+      "{any} Black Friday. Don't forget your bags.",
+      "{any} Shopping weather. Dress for the queues, not the fantasy." ] },
+    // Songkran
+    { from: "04-13", to: "04-15", country: "TH", lines: [
+      "{any} Songkran. Dress to be soaked, quick-dry only." ] },
+    // Dia de Muertos
+    { from: "11-01", to: "11-02", country: "MX", lines: [
+      "{any} Dia de Muertos. Bright colours, warm shawl for the night." ] },
+    // St Patrick's Day
+    { from: "03-17", country: "IE", lines: [
+      "{wet} St Patrick's Day. Something green, something waterproof.",
+      "{any} St Patrick's Day. Wear green or expect a pinch." ] },
+    // Bastille Day
+    { from: "07-14", country: "FR", lines: [
+      "{any} Bastille Day. Dress for fireworks and a long evening." ] },
+    // Fourth of July
+    { from: "07-04", country: "US", lines: [
+      "{sunny} Fourth of July. Sunglasses, sunscreen, stripes optional.",
+      "{wet} Rained-out Fourth. Poncho and patriotism." ] },
+    // Thanksgiving
+    { nth: [11, 4, 4], country: "US", lines: [
+      "{any} Thanksgiving. Stretchy waistband, strategic layers.",
+      "{cold} Thanksgiving chill. Coat on, second helpings secured." ] },
+    // Thanksgiving
+    { nth: [10, 1, 2], country: "CA", lines: [
+      "{any} Thanksgiving. Stretchy waistband, strategic layers.",
+      "{cold} Thanksgiving chill. Coat on, second helpings secured." ] }
+  ],
+
+  // Time zone to country, for dated lines (from the IANA zone.tab list).
+  // A town you typed uses the country the search gave for it instead.
+  countryZones: {
+    AD: "Europe/Andorra",
+    AE: "Asia/Dubai",
+    AF: "Asia/Kabul",
+    AG: "America/Antigua",
+    AI: "America/Anguilla",
+    AL: "Europe/Tirane",
+    AM: "Asia/Yerevan",
+    AO: "Africa/Luanda",
+    AQ: "Antarctica/McMurdo Antarctica/Casey Antarctica/Davis Antarctica/DumontDUrville Antarctica/Mawson Antarctica/Palmer Antarctica/Rothera Antarctica/Syowa Antarctica/Troll Antarctica/Vostok",
+    AR: "America/Argentina/Buenos_Aires America/Argentina/Cordoba America/Argentina/Salta America/Argentina/Jujuy America/Argentina/Tucuman America/Argentina/Catamarca America/Argentina/La_Rioja America/Argentina/San_Juan America/Argentina/Mendoza America/Argentina/San_Luis America/Argentina/Rio_Gallegos America/Argentina/Ushuaia",
+    AS: "Pacific/Pago_Pago",
+    AT: "Europe/Vienna",
+    AU: "Australia/Lord_Howe Antarctica/Macquarie Australia/Hobart Australia/Melbourne Australia/Sydney Australia/Broken_Hill Australia/Brisbane Australia/Lindeman Australia/Adelaide Australia/Darwin Australia/Perth Australia/Eucla",
+    AW: "America/Aruba",
+    AX: "Europe/Mariehamn",
+    AZ: "Asia/Baku",
+    BA: "Europe/Sarajevo",
+    BB: "America/Barbados",
+    BD: "Asia/Dhaka",
+    BE: "Europe/Brussels",
+    BF: "Africa/Ouagadougou",
+    BG: "Europe/Sofia",
+    BH: "Asia/Bahrain",
+    BI: "Africa/Bujumbura",
+    BJ: "Africa/Porto-Novo",
+    BL: "America/St_Barthelemy",
+    BM: "Atlantic/Bermuda",
+    BN: "Asia/Brunei",
+    BO: "America/La_Paz",
+    BQ: "America/Kralendijk",
+    BR: "America/Noronha America/Belem America/Fortaleza America/Recife America/Araguaina America/Maceio America/Bahia America/Sao_Paulo America/Campo_Grande America/Cuiaba America/Santarem America/Porto_Velho America/Boa_Vista America/Manaus America/Eirunepe America/Rio_Branco",
+    BS: "America/Nassau",
+    BT: "Asia/Thimphu",
+    BW: "Africa/Gaborone",
+    BY: "Europe/Minsk",
+    BZ: "America/Belize",
+    CA: "America/St_Johns America/Halifax America/Glace_Bay America/Moncton America/Goose_Bay America/Blanc-Sablon America/Toronto America/Iqaluit America/Atikokan America/Winnipeg America/Resolute America/Rankin_Inlet America/Regina America/Swift_Current America/Edmonton America/Cambridge_Bay America/Inuvik America/Vancouver America/Creston America/Dawson_Creek America/Fort_Nelson America/Whitehorse America/Dawson",
+    CC: "Indian/Cocos",
+    CD: "Africa/Kinshasa Africa/Lubumbashi",
+    CF: "Africa/Bangui",
+    CG: "Africa/Brazzaville",
+    CH: "Europe/Zurich",
+    CI: "Africa/Abidjan",
+    CK: "Pacific/Rarotonga",
+    CL: "America/Santiago America/Coyhaique America/Punta_Arenas Pacific/Easter",
+    CM: "Africa/Douala",
+    CN: "Asia/Shanghai Asia/Urumqi",
+    CO: "America/Bogota",
+    CR: "America/Costa_Rica",
+    CU: "America/Havana",
+    CV: "Atlantic/Cape_Verde",
+    CW: "America/Curacao",
+    CX: "Indian/Christmas",
+    CY: "Asia/Nicosia Asia/Famagusta",
+    CZ: "Europe/Prague",
+    DE: "Europe/Berlin Europe/Busingen",
+    DJ: "Africa/Djibouti",
+    DK: "Europe/Copenhagen",
+    DM: "America/Dominica",
+    DO: "America/Santo_Domingo",
+    DZ: "Africa/Algiers",
+    EC: "America/Guayaquil Pacific/Galapagos",
+    EE: "Europe/Tallinn",
+    EG: "Africa/Cairo",
+    EH: "Africa/El_Aaiun",
+    ER: "Africa/Asmara",
+    ES: "Europe/Madrid Africa/Ceuta Atlantic/Canary",
+    ET: "Africa/Addis_Ababa",
+    FI: "Europe/Helsinki",
+    FJ: "Pacific/Fiji",
+    FK: "Atlantic/Stanley",
+    FM: "Pacific/Chuuk Pacific/Pohnpei Pacific/Kosrae",
+    FO: "Atlantic/Faroe",
+    FR: "Europe/Paris",
+    GA: "Africa/Libreville",
+    GB: "Europe/London",
+    GD: "America/Grenada",
+    GE: "Asia/Tbilisi",
+    GF: "America/Cayenne",
+    GG: "Europe/Guernsey",
+    GH: "Africa/Accra",
+    GI: "Europe/Gibraltar",
+    GL: "America/Nuuk America/Danmarkshavn America/Scoresbysund America/Thule",
+    GM: "Africa/Banjul",
+    GN: "Africa/Conakry",
+    GP: "America/Guadeloupe",
+    GQ: "Africa/Malabo",
+    GR: "Europe/Athens",
+    GS: "Atlantic/South_Georgia",
+    GT: "America/Guatemala",
+    GU: "Pacific/Guam",
+    GW: "Africa/Bissau",
+    GY: "America/Guyana",
+    HK: "Asia/Hong_Kong",
+    HN: "America/Tegucigalpa",
+    HR: "Europe/Zagreb",
+    HT: "America/Port-au-Prince",
+    HU: "Europe/Budapest",
+    ID: "Asia/Jakarta Asia/Pontianak Asia/Makassar Asia/Jayapura",
+    IE: "Europe/Dublin",
+    IL: "Asia/Jerusalem",
+    IM: "Europe/Isle_of_Man",
+    IN: "Asia/Kolkata",
+    IO: "Indian/Chagos",
+    IQ: "Asia/Baghdad",
+    IR: "Asia/Tehran",
+    IS: "Atlantic/Reykjavik",
+    IT: "Europe/Rome",
+    JE: "Europe/Jersey",
+    JM: "America/Jamaica",
+    JO: "Asia/Amman",
+    JP: "Asia/Tokyo",
+    KE: "Africa/Nairobi",
+    KG: "Asia/Bishkek",
+    KH: "Asia/Phnom_Penh",
+    KI: "Pacific/Tarawa Pacific/Kanton Pacific/Kiritimati",
+    KM: "Indian/Comoro",
+    KN: "America/St_Kitts",
+    KP: "Asia/Pyongyang",
+    KR: "Asia/Seoul",
+    KW: "Asia/Kuwait",
+    KY: "America/Cayman",
+    KZ: "Asia/Almaty Asia/Qyzylorda Asia/Qostanay Asia/Aqtobe Asia/Aqtau Asia/Atyrau Asia/Oral",
+    LA: "Asia/Vientiane",
+    LB: "Asia/Beirut",
+    LC: "America/St_Lucia",
+    LI: "Europe/Vaduz",
+    LK: "Asia/Colombo",
+    LR: "Africa/Monrovia",
+    LS: "Africa/Maseru",
+    LT: "Europe/Vilnius",
+    LU: "Europe/Luxembourg",
+    LV: "Europe/Riga",
+    LY: "Africa/Tripoli",
+    MA: "Africa/Casablanca",
+    MC: "Europe/Monaco",
+    MD: "Europe/Chisinau",
+    ME: "Europe/Podgorica",
+    MF: "America/Marigot",
+    MG: "Indian/Antananarivo",
+    MH: "Pacific/Majuro Pacific/Kwajalein",
+    MK: "Europe/Skopje",
+    ML: "Africa/Bamako",
+    MM: "Asia/Yangon",
+    MN: "Asia/Ulaanbaatar Asia/Hovd",
+    MO: "Asia/Macau",
+    MP: "Pacific/Saipan",
+    MQ: "America/Martinique",
+    MR: "Africa/Nouakchott",
+    MS: "America/Montserrat",
+    MT: "Europe/Malta",
+    MU: "Indian/Mauritius",
+    MV: "Indian/Maldives",
+    MW: "Africa/Blantyre",
+    MX: "America/Mexico_City America/Cancun America/Merida America/Monterrey America/Matamoros America/Chihuahua America/Ciudad_Juarez America/Ojinaga America/Mazatlan America/Bahia_Banderas America/Hermosillo America/Tijuana",
+    MY: "Asia/Kuala_Lumpur Asia/Kuching",
+    MZ: "Africa/Maputo",
+    NA: "Africa/Windhoek",
+    NC: "Pacific/Noumea",
+    NE: "Africa/Niamey",
+    NF: "Pacific/Norfolk",
+    NG: "Africa/Lagos",
+    NI: "America/Managua",
+    NL: "Europe/Amsterdam",
+    NO: "Europe/Oslo",
+    NP: "Asia/Kathmandu",
+    NR: "Pacific/Nauru",
+    NU: "Pacific/Niue",
+    NZ: "Pacific/Auckland Pacific/Chatham",
+    OM: "Asia/Muscat",
+    PA: "America/Panama",
+    PE: "America/Lima",
+    PF: "Pacific/Tahiti Pacific/Marquesas Pacific/Gambier",
+    PG: "Pacific/Port_Moresby Pacific/Bougainville",
+    PH: "Asia/Manila",
+    PK: "Asia/Karachi",
+    PL: "Europe/Warsaw",
+    PM: "America/Miquelon",
+    PN: "Pacific/Pitcairn",
+    PR: "America/Puerto_Rico",
+    PS: "Asia/Gaza Asia/Hebron",
+    PT: "Europe/Lisbon Atlantic/Madeira Atlantic/Azores",
+    PW: "Pacific/Palau",
+    PY: "America/Asuncion",
+    QA: "Asia/Qatar",
+    RE: "Indian/Reunion",
+    RO: "Europe/Bucharest",
+    RS: "Europe/Belgrade",
+    RU: "Europe/Kaliningrad Europe/Moscow Europe/Kirov Europe/Volgograd Europe/Astrakhan Europe/Saratov Europe/Ulyanovsk Europe/Samara Asia/Yekaterinburg Asia/Omsk Asia/Novosibirsk Asia/Barnaul Asia/Tomsk Asia/Novokuznetsk Asia/Krasnoyarsk Asia/Irkutsk Asia/Chita Asia/Yakutsk Asia/Khandyga Asia/Vladivostok Asia/Ust-Nera Asia/Magadan Asia/Sakhalin Asia/Srednekolymsk Asia/Kamchatka Asia/Anadyr",
+    RW: "Africa/Kigali",
+    SA: "Asia/Riyadh",
+    SB: "Pacific/Guadalcanal",
+    SC: "Indian/Mahe",
+    SD: "Africa/Khartoum",
+    SE: "Europe/Stockholm",
+    SG: "Asia/Singapore",
+    SH: "Atlantic/St_Helena",
+    SI: "Europe/Ljubljana",
+    SJ: "Arctic/Longyearbyen",
+    SK: "Europe/Bratislava",
+    SL: "Africa/Freetown",
+    SM: "Europe/San_Marino",
+    SN: "Africa/Dakar",
+    SO: "Africa/Mogadishu",
+    SR: "America/Paramaribo",
+    SS: "Africa/Juba",
+    ST: "Africa/Sao_Tome",
+    SV: "America/El_Salvador",
+    SX: "America/Lower_Princes",
+    SY: "Asia/Damascus",
+    SZ: "Africa/Mbabane",
+    TC: "America/Grand_Turk",
+    TD: "Africa/Ndjamena",
+    TF: "Indian/Kerguelen",
+    TG: "Africa/Lome",
+    TH: "Asia/Bangkok",
+    TJ: "Asia/Dushanbe",
+    TK: "Pacific/Fakaofo",
+    TL: "Asia/Dili",
+    TM: "Asia/Ashgabat",
+    TN: "Africa/Tunis",
+    TO: "Pacific/Tongatapu",
+    TR: "Europe/Istanbul",
+    TT: "America/Port_of_Spain",
+    TV: "Pacific/Funafuti",
+    TW: "Asia/Taipei",
+    TZ: "Africa/Dar_es_Salaam",
+    UA: "Europe/Simferopol Europe/Kyiv",
+    UG: "Africa/Kampala",
+    UM: "Pacific/Midway Pacific/Wake",
+    US: "America/New_York America/Detroit America/Kentucky/Louisville America/Kentucky/Monticello America/Indiana/Indianapolis America/Indiana/Vincennes America/Indiana/Winamac America/Indiana/Marengo America/Indiana/Petersburg America/Indiana/Vevay America/Chicago America/Indiana/Tell_City America/Indiana/Knox America/Menominee America/North_Dakota/Center America/North_Dakota/New_Salem America/North_Dakota/Beulah America/Denver America/Boise America/Phoenix America/Los_Angeles America/Anchorage America/Juneau America/Sitka America/Metlakatla America/Yakutat America/Nome America/Adak Pacific/Honolulu",
+    UY: "America/Montevideo",
+    UZ: "Asia/Samarkand Asia/Tashkent",
+    VA: "Europe/Vatican",
+    VC: "America/St_Vincent",
+    VE: "America/Caracas",
+    VG: "America/Tortola",
+    VI: "America/St_Thomas",
+    VN: "Asia/Ho_Chi_Minh",
+    VU: "Pacific/Efate",
+    WF: "Pacific/Wallis",
+    WS: "Pacific/Apia",
+    YE: "Asia/Aden",
+    YT: "Indian/Mayotte",
+    ZA: "Africa/Johannesburg",
+    ZM: "Africa/Lusaka",
+    ZW: "Africa/Harare"
+  },
+  
+  ice: {
+    atOrBelowC: 0         // air temperature at any hour from 6am to 11pm
+  },
+
+  wind: {
+    chillBelowC: 12,      // wind chill applies ONLY below this
+    chillMinKmh: 5,
+    gustWarnKmh: 50
+  },
+
+  humidity: {
+    abovePct: 70,
+    fromC: 20,
+    favour: ["linen", "cotton"],
+    avoid:  ["synthetics"]
+  },
+
+  // Read top to bottom, on the whole-degree figure:
+  // below 10 unlikely, 10–15 possible, 16–20 likely, above 20 warning.
+  // accent: true prints the verdict in the accent colour.
+  dewPoint: [
+    { belowC: 10,       word: "Frizz unlikely" },
+    { belowC: 16,       word: "Frizz possible" },
+    { belowC: 21,       word: "Frizz likely",  accent: true },
+    { belowC: Infinity, word: "Frizz warning", accent: true }
+  ],
+
+  uv: {
+    above: 6,
+    advice: "Hat, shoulders covered."
+  }
+};
+/* ==========================================================================
+   END OF RULES. Logic below — nothing to edit.
+   ========================================================================== */
+</script>
+
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Galavant Go</title>
+<meta name="theme-color" content="#F2EEE5" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#14120F" media="(prefers-color-scheme: dark)">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Galavant Go">
+
+<style>
+:root {
+  color-scheme: light dark;
+  --paper: #F2EEE5; --ink: #1C1A17; --mid: #6B655C; --rule: #CBC4B6; --accent: #E8622C; --accent-text: #DD5E2A;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme=light]) { --paper: #14120F; --ink: #EDE7DA; --mid: #938B7D; --rule: #3A352C; --accent: #F07A45; --accent-text: #F07A45; }
+}
+:root[data-theme=dark] { color-scheme: dark; --paper: #14120F; --ink: #EDE7DA; --mid: #938B7D; --rule: #3A352C; --accent: #F07A45; --accent-text: #F07A45; }
+:root[data-theme=light] { color-scheme: light; }
+* { box-sizing: border-box; margin: 0; padding: 0; border-radius: 0; }
+html { background: var(--paper); }
+body {
+  color: var(--ink);
+  font: 16px/1.5 Georgia, 'Iowan Old Style', 'Palatino Linotype', 'Times New Roman', serif;
+  font-variant-numeric: lining-nums tabular-nums;
+  max-width: 34rem; margin: 0 auto;
+  padding: calc(14px + env(safe-area-inset-top)) 18px calc(28px + env(safe-area-inset-bottom));
+}
+header { border-bottom: 3px double var(--accent); padding-bottom: 6px; }
+h1, h2, legend {
+  font-size: 13px; font-weight: normal; text-transform: uppercase; letter-spacing: .18em;
+}
+header h1 { text-align: center; font-size: 15px; padding: 4px 0 8px; }
+.dateline { display: flex; justify-content: space-between; gap: 12px; align-items: baseline; }
+.label, th {
+  font-size: 11px; font-weight: normal; text-transform: uppercase; letter-spacing: .12em; color: var(--mid);
+}
+.row { border-bottom: 1px solid var(--rule); padding: 12px 0; }
+.temps { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 10px; }
+.quip { flex: 0 0 100%; margin-top: 4px; font-size: 14px; font-style: italic; color: var(--mid); }
+.temps .today { flex: 1; min-width: 0; align-self: center; }
+.temps .air { align-self: center; text-align: right; white-space: nowrap; }
+.caption { font-size: 11px; text-transform: uppercase; letter-spacing: .12em; color: var(--mid); margin-top: 4px; }
+.temps .label { display: block; color: var(--accent-text); }
+.alert { color: var(--accent-text); }
+.quiet { color: var(--mid); }
+.flake { width: .95em; height: .95em; vertical-align: -.12em; fill: none; stroke: var(--accent); stroke-width: 1.4; stroke-linecap: round; }
+.unbroken { white-space: nowrap; }
+.high { font-size: 72px; line-height: 1; color: var(--accent-text); }
+.low { font-size: 32px; color: var(--mid); }
+h2.headline { font-size: 22px; text-transform: none; letter-spacing: 0; line-height: 1.25; overflow-wrap: break-word; }
+.line { display: grid; grid-template-columns: 6rem 1fr; align-items: baseline; border-bottom: 1px solid var(--rule); padding: 8px 0; }
+.line > div { overflow-wrap: anywhere; }
+.line .mark { border-left: 3px solid var(--accent); padding-left: 10px; }
+.slot { display: flex; align-items: baseline; gap: 8px; white-space: nowrap; border-bottom: 1px solid var(--rule); padding: 7px 0; }
+.slot .when { margin-right: auto; }
+.slot b { font-weight: normal; font-size: 12px; text-transform: uppercase; letter-spacing: .12em; margin-right: 8px; }
+.hours { font-size: 11px; letter-spacing: .08em; color: var(--mid); white-space: nowrap; }
+.slot .feel { width: 2.8rem; font-size: 20px; text-align: right; }
+.slot .drop { width: 3.6rem; text-align: right; }
+.drop i { display: inline-block; width: 9px; height: 9px; margin-right: 6px; background: var(--accent); }
+@media (max-width: 359px) {
+  .slot b { letter-spacing: .04em; margin-right: 4px; }
+  .hours { letter-spacing: 0; }
+}
+/* rain and warning markers: shapes only, the text stays ink */
+.note.mark { border-left: 3px solid var(--accent); padding-left: 10px; }
+.note { padding-top: 10px; font-size: 13px; color: var(--mid); }
+button, input { font: inherit; color: inherit; background: transparent; -webkit-appearance: none; appearance: none; }
+button { border: 1px solid var(--ink); padding: 8px 14px; cursor: pointer; }
+button.link {
+  border: 0; padding: 0; font-size: 11px; text-transform: uppercase; letter-spacing: .12em;
+  color: var(--mid); text-decoration: underline; text-underline-offset: 3px;
+}
+input[type=text], input[type=search] { width: 100%; border: 0; border-bottom: 1px solid var(--ink); padding: 6px 0; }
+:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+fieldset { border: 0; border-bottom: 1px solid var(--rule); padding: 12px 0; min-width: 0; }
+legend { float: left; width: 100%; padding-bottom: 10px; letter-spacing: .12em; }
+.opts { clear: both; display: flex; flex-wrap: wrap; gap: 8px; }
+.opts label { position: relative; cursor: pointer; }
+.opts input { position: absolute; opacity: 0; width: 100%; height: 100%; cursor: pointer; }
+.opts span { display: block; border: 1px solid var(--rule); padding: 5px 11px; }
+.opts input:checked + span { background: var(--ink); border-color: var(--ink); color: var(--paper); }
+.opts input:focus-visible + span { outline: 2px solid var(--ink); outline-offset: 2px; }
+.actions { display: flex; gap: 16px; align-items: center; padding-top: 16px; flex-wrap: wrap; }
+.search { display: flex; gap: 10px; align-items: flex-end; padding-top: 12px; }
+.sub { clear: both; padding: 0 0 6px; }
+.sub ~ .sub { padding-top: 14px; }
+.picker { clear: both; padding-bottom: 12px; }
+.spectrum { position: relative; height: 170px; cursor: crosshair; touch-action: none; border: 1px solid var(--rule); }
+.spectrum i {
+  position: absolute; width: 14px; height: 14px; margin: -7px 0 0 -7px; pointer-events: none;
+  border: 2px solid #fff; outline: 1px solid #000;
+}
+.picker input[type=range] {
+  display: block; width: 100%; height: 28px; margin: 12px 0; cursor: pointer;
+  background: linear-gradient(to right, #f00, #ff0, #0f0, #0ff, #00f, #f0f, #f00);
+}
+.picker input[type=range]::-webkit-slider-thumb {
+  -webkit-appearance: none; width: 10px; height: 28px; background: #fff; border: 1px solid #000;
+}
+.picker input[type=range]::-moz-range-thumb { width: 8px; height: 26px; background: #fff; border: 1px solid #000; border-radius: 0; }
+.hex { display: flex; gap: 10px; align-items: baseline; }
+.picker .hex input { width: 8em; text-transform: uppercase; }
+.results button { display: block; width: 100%; text-align: left; border: 0; border-bottom: 1px solid var(--rule); padding: 10px 0; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Galavant Go</h1>
+  <div class="dateline">
+    <span class="label" id="place"></span>
+    <button class="link" id="settings" type="button" hidden>Settings</button>
+  </div>
+</header>
+<main id="main" aria-live="polite"></main>
+<noscript>Galavant Go needs JavaScript.</noscript>
+
+<script>
+"use strict";
+
+const MATERIALS = ["wool", "cotton", "linen", "denim", "leather", "suede", "silk", "synthetics"];
+const OUTERWEAR = ["raincoat", "wool coat", "padded coat", "trench", "denim jacket", "blazer", "none"];
+const KEYS = { prefs: "gg.prefs", place: "gg.place", cache: "gg.forecast", accent: "gg.accent", night: "gg.night", headline: "gg.headline" };
+
+/* ---------- storage ---------- */
+const load = key => { try { return JSON.parse(localStorage.getItem(key)); } catch { return null; } };
+const save = (key, value) => { try { localStorage.setItem(key, JSON.stringify(value)); } catch {} };
+
+/* ---------- accent colour ---------- */
+const DEFAULT_ACCENT = ["#E8622C", "#F07A45"];   // [light paper, dark paper]
+const darkQuery = matchMedia("(prefers-color-scheme: dark)");
+const isHex = v => typeof v === "string" && /^#[0-9a-f]{6}$/i.test(v);
+
+// null means the default
+const savedAccent = () => { const v = load(KEYS.accent); return isHex(v) ? v : null; };
+// "auto" follows the phone
+const savedNight = () => { const v = load(KEYS.night); return v === "on" || v === "off" ? v : "auto"; };
+const isDark = () => savedNight() === "auto" ? darkQuery.matches : savedNight() === "on";
+const accentHex = () => savedAccent() || DEFAULT_ACCENT[isDark() ? 1 : 0];
+
+const channels = hex => [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16));
+const luminance = hex => channels(hex)
+  .map(c => c / 255)
+  .map(c => c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4))
+  .reduce((sum, c, i) => sum + c * [0.2126, 0.7152, 0.0722][i], 0);
+const contrast = (a, b) => {
+  const [hi, lo] = [luminance(a), luminance(b)].sort((x, y) => y - x);
+  return (hi + 0.05) / (lo + 0.05);
+};
+
+// The nearest shade that reaches 3:1 on this paper: darker on light paper,
+// lighter on dark paper.
+function readable(hex, paper) {
+  const target = luminance(paper) > 0.5 ? 0 : 255;
+  let out = hex;
+  for (let step = 1; contrast(out, paper) < 3 && step <= 50; step++) {
+    out = "#" + channels(hex)
+      .map(c => Math.round(c + (target - c) * step / 50).toString(16).padStart(2, "0"))
+      .join("");
+  }
+  return out;
+}
+
+function applyAccent() {
+  const root = document.documentElement;
+  const night = savedNight();
+  if (night === "auto") delete root.dataset.theme;
+  else root.dataset.theme = night === "on" ? "dark" : "light";
+  const paper = getComputedStyle(root).getPropertyValue("--paper").trim();
+  const hex = accentHex();
+  root.style.setProperty("--accent", hex);
+  root.style.setProperty("--accent-text", readable(hex, paper));
+  document.querySelectorAll("meta[name=theme-color]").forEach(m => m.setAttribute("content", paper));
+}
+
+/* ---------- small helpers ---------- */
+const $ = id => document.getElementById(id);
+function el(tag, attrs = {}, ...kids) {
+  const node = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) {
+    if (k.startsWith("on")) node.addEventListener(k.slice(2), v);
+    else if (v !== false && v != null) node.setAttribute(k, v === true ? "" : v);
+  }
+  node.append(...kids.filter(k => k != null && k !== false));
+  return node;
+}
+const cap = s => s.charAt(0).toUpperCase() + s.slice(1);
+const mean = list => list.length ? list.reduce((a, b) => a + b, 0) / list.length : null;
+const known = list => list.filter(v => v != null);
+const maxOf = list => known(list).length ? Math.max(...known(list)) : null;
+const listText = items => items.length < 2 ? items.join("") : items.slice(0, -1).join(", ") + " and " + items.at(-1);
+
+const NUMBER_WORDS = ["midnight", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "noon"];
+const hourWord = h => h === 0 || h === 12 ? NUMBER_WORDS[h] : NUMBER_WORDS[h % 12];
+const hourDigit = h => h === 0 ? "midnight" : h === 12 ? "noon" : String(h % 12);
+
+/* ---------- units (display only) ---------- */
+function defaultUnits() {
+  const lang = navigator.language || "";
+  let region = "";
+  try { region = new Intl.Locale(lang).maximize().region || ""; } catch {}
+  return region === "US" ? "f-mph" : region === "GB" ? "c-mph" : "c-kmh";
+}
+const showTemp = (c, units) => c == null ? "–" : Math.round(units === "f-mph" ? c * 9 / 5 + 32 : c) + "°";
+const showSpeed = (kmh, units) => kmh == null ? "–" : String(Math.round(units === "c-kmh" ? kmh : kmh * 0.621371));
+const speedUnit = units => units === "c-kmh" ? "km/h" : "mph";
+
+/* ---------- reading the day ---------- */
+function feelsLike(t, wind) {
+  if (t >= RULES.wind.chillBelowC || wind == null || wind < RULES.wind.chillMinKmh) return t;
+  const v = Math.pow(wind, 0.16);
+  return Math.min(t, 13.12 + 0.6215 * t - 11.37 * v + 0.3965 * t * v);
+}
+const bandFor = c => RULES.bands.find(b => c < b.belowC);
+const isWet = h => (h.pp != null && h.pp >= RULES.rain.probabilityPct) || (h.mm != null && h.mm >= RULES.rain.mm);
+
+function summarise(hours) {
+  return {
+    from: hours[0].h,
+    to: hours.at(-1).h,
+    feel: mean(hours.map(h => feelsLike(h.t, h.w))),
+    pp: maxOf(hours.map(h => h.pp)),
+    mm: known(hours.map(h => h.mm)).reduce((a, b) => a + b, 0),
+    wet: hours.some(isWet),
+    wind: maxOf(hours.map(h => h.w)),
+    gust: maxOf(hours.map(h => h.g)),
+    rh: mean(known(hours.map(h => h.rh))),
+    uv: maxOf(hours.map(h => h.uv))
+  };
+}
+
+/* slots: today's slots, each { name, hours }. One verdict for the whole day.
+   Slots are compared with each other, never averaged into one another. */
+function advise(slots, prefs) {
+  const hours = slots.flatMap(s => s.hours);
+  const parts = slots.map(s => ({ name: s.name.toLowerCase(), ...summarise(s.hours) }));
+  const whole = summarise(hours);
+
+  const feels = parts.map(p => p.feel);
+  const coldest = parts[feels.indexOf(Math.min(...feels))];
+  const warmest = parts[feels.indexOf(Math.max(...feels))];
+  const split = warmest.feel - coldest.feel > RULES.splitC;
+  const band = bandFor((split ? coldest.feel : whole.feel) + RULES.runs[prefs.runs]);
+
+  const wetHours = hours.filter(isWet);
+  const wetHour = wetHours[0];
+  const kind = wetHour && wetHour.t <= RULES.rain.snowAtOrBelowC ? "snow" : "rain";
+  const humid = hours.some(h => h.t >= RULES.humidity.fromC && h.rh > RULES.humidity.abovePct);
+  const highUV = whole.uv != null && whole.uv > RULES.uv.above;
+  const gusty = whole.gust != null && whole.gust >= RULES.wind.gustWarnKmh;
+  // the umbrella only matters in the wind that blows while it is wet
+  const wetGust = maxOf(wetHours.map(h => h.g));
+  const noUmbrella = wetGust != null && wetGust >= RULES.wind.gustWarnKmh;
+
+  const owned = new Set(prefs.materials);
+  const avoid = new Set([
+    ...band.avoid,
+    ...(wetHour ? RULES.rain.leaveAtHome : []),
+    ...(humid ? RULES.humidity.avoid : [])
+  ]);
+  const preferred = humid ? [...RULES.humidity.favour, ...band.materials] : band.materials;
+  const material = preferred.find(m => owned.has(m) && !avoid.has(m));
+  const shoes = (prefs.shoes || "").trim().replace(/[.!]+$/, "").replace(/^(my|the)\s+/i, "");
+
+  const has = o => prefs.outerwear.includes(o);
+  let outer = null;
+  if (wetHour) outer = RULES.rain.outer.find(o => has(o) && (o === "raincoat" || band.outer.includes(o)));
+  if (!outer) outer = band.outer.find(has);
+
+  const snowing = wetHours.some(h => h.t <= RULES.rain.snowAtOrBelowC);
+  const chill = Math.round(coldest.feel);
+  if (outer === "raincoat" && chill <= RULES.cold.paddedNotRaincoatAtOrBelowC && has("padded coat")) outer = "padded coat";
+
+  /* headline: the materials verdict, then when it starts falling */
+  const headline = [snowing ? "Snow day." : material ? `${cap(material)} day.` : band.fallback];
+  const starts = snowing ? wetHours.find(h => h.t <= RULES.rain.snowAtOrBelowC) : wetHour;
+  if (starts) headline.push(`${snowing ? "Snow" : "Rain"} from ${hourDigit(starts.h)}.`);
+
+  /* wear: most important first, then cut to the limit */
+  const coat = outer || (band.insulate ? "double up" : null);
+  const base = material || band.fallback.replace(/\.$/, "");
+  const boots = snowing ? RULES.snow.wear : null;
+  const thermal = chill <= RULES.cold.thermalAtOrBelowC;
+  const handsAndHead = chill <= RULES.cold.hatGlovesAtOrBelowC;
+  const shelter = wetHour && !snowing && outer !== "raincoat" ? (noUmbrella ? "hood" : "umbrella") : null;
+  const order = snowing || handsAndHead
+    ? [coat, boots, thermal && "thermal base layer", handsAndHead && "hat", handsAndHead && "gloves", base,
+       chill <= RULES.cold.scarfAtOrBelowC && "scarf", thermal && "warm socks", shelter]
+    : [base, coat, chill <= RULES.cold.scarfAtOrBelowC && "scarf", shelter];
+  // the UV advice is two items of its own
+  const items = order.filter(item => item && !(highUV && item === "hat")).slice(0, RULES.maxWearItems - (highUV ? 2 : 0));
+
+  const wear = [];
+  if (split) {
+    const [first, second] = [coldest, warmest].sort((a, b) => parts.indexOf(a) - parts.indexOf(b));
+    const word = bandFor(first.feel).word;
+    let later = bandFor(second.feel).word;
+    if (later === word) later = second === warmest ? "warmer" : "colder";
+    wear.push(`${cap(word)} ${first.name}, ${later} ${second.name}.`);
+  }
+  wear.push(cap(items.join(", ")) + ".");
+  if (humid) wear.push("Humid: keep it loose.");
+  if (highUV) wear.push(RULES.uv.advice);
+
+  /* avoid */
+  const leave = wetHour
+    ? [...RULES.rain.leaveAtHome, ...(humid ? RULES.humidity.avoid : [])].filter(m => owned.has(m))
+    : [...avoid].filter(m => owned.has(m));
+  // snow: these are named whether or not they were ticked
+  if (snowing) leave.splice(0, leave.length, ...new Set([...RULES.snow.avoid, ...leave]));
+  if (wetHour && shoes) leave.push(shoes);
+  if (wetHour && !leave.length) leave.push("delicate shoes");
+  if (gusty && !wetHour) leave.push("anything loose");
+
+  return {
+    headline: headline.join(" "),
+    wear: wear.join(" "),
+    avoid: leave.length ? cap(listText(leave)) + "." : "Nothing.",
+    warning: Boolean(wetHour) || gusty,
+    low: coldest.feel, high: warmest.feel,
+    parts, whole, kind, noUmbrella, wetGust,
+    wetHours: wetHours.map(h => h.h)
+  };
+}
+
+/* ---------- headline ---------- */
+const countryOf = zone => Object.keys(RULES.countryZones).find(code =>
+  RULES.countryZones[code].split(" ").includes(zone));
+
+function onDate(entry, date, north, country) {
+  if (entry.country && entry.country !== country) return false;
+  if (entry.northOnly && !north) return false;
+  if (entry.nth) {
+    const [month, weekday, which] = entry.nth;
+    const year = Number(date.slice(0, 4));
+    const first = new Date(Date.UTC(year, month - 1, 1)).getUTCDay();
+    const day = 1 + (weekday - first + 7) % 7 + (which - 1) * 7 + (entry.plusDays || 0);
+    return new Date(Date.UTC(year, month - 1, day)).toISOString().slice(0, 10) === date;
+  }
+  const from = !north && entry.southFrom ? entry.southFrom : entry.from;
+  const today = date.slice(5);
+  return today >= from && today <= (entry.to || from);
+}
+
+// which Part 2 section fits, or null for the generic lines
+function conditionOf(w) {
+  const { temp } = w;
+  if (w.storm) return "storm";
+  if (w.frizz) return "frizz";
+  if (w.fog && !w.wet) return "fog";
+  if (temp === "freezing") return w.wet ? "coldWet" : "freezingDry";
+  if (temp === "cold") return w.wet ? "coldWet" : "coldDry";
+  if (temp === "cool") return w.windy ? "coolWindy" : null;
+  if (temp === "mild") return w.wet ? "mildRainy" : w.windy ? "mildWindy" : "mildDry";
+  if (temp === "warm") return w.wet ? "warmRainy" : w.sunny ? "warmSunny" : null;
+  return w.wet ? "warmRainy" : w.humid ? "hotHumid" : "hotDry";
+}
+
+function headlineChoices(a, day, lat, townCountry) {
+  const hours = day.slots.flatMap(s => s.hours);
+  const north = lat > 0;
+  const sunsetHour = day.sunset ? Number(day.sunset.slice(11, 13)) : 18;
+  const daylight = hours.filter(h => h.h <= sunsetHour && h.code != null);
+  const peakDew = maxOf(hours.map(h => h.dew));
+  const w = {
+    temp: bandFor(Math.round(a.high - a.low > RULES.splitC ? a.low : a.whole.feel)).word,
+    cold: Math.round(a.low) <= RULES.headlineRules.coldTagAtOrBelowC,
+    wet: a.wetHours.length > 0,
+    sunny: !a.wetHours.length && daylight.filter(h => h.code <= 1).length > daylight.length / 2,
+    windy: a.whole.gust >= RULES.wind.gustWarnKmh,
+    storm: a.whole.gust >= RULES.headlineRules.stormGustKmh || hours.some(h => h.code >= 95),
+    fog: hours.filter(h => h.code === 45 || h.code === 48).length >= RULES.headlineRules.fogMinHours,
+    humid: hours.some(h => h.t >= RULES.humidity.fromC && h.rh > RULES.humidity.abovePct),
+    frizz: peakDew != null && Boolean(RULES.dewPoint.find(b => Math.round(peakDew) < b.belowC).accent),
+    any: true
+  };
+  const hot = w.temp === "warm" || w.temp === "hot";
+
+  // keep the lines whose tag fits, and drop any that contradict the day
+  const fitting = lines => lines.flatMap(line => {
+    const [, tag = "any", text] = line.match(/^(?:\{(\w+)\} )?(.*)$/);
+    if (!w[tag]) return [];
+    if (!north && /winter|December|January/i.test(text)) return [];
+    if (a.noUmbrella && /umbrella/i.test(text) && !/leave/i.test(text)) return [];
+    return [text];
+  });
+
+  const country = townCountry || countryOf(day.zone);
+  const dated = fitting(RULES.datedHeadlines.filter(e => onDate(e, day.date, north, country)).flatMap(e => e.lines));
+  if (dated.length) return dated;
+
+  const section = conditionOf(w);
+  const conditional = section ? fitting(RULES.conditionHeadlines[section]) : [];
+  if (conditional.length) return conditional;
+
+  return fitting(RULES.genericHeadlines).filter(text => !(hot && /coat|layers/i.test(text)));
+}
+
+// random, but the same line all day unless the weather changes the choices
+function pickHeadline(choices, date) {
+  const last = load(KEYS.headline);
+  if (last && last.date === date && choices.includes(last.line)) return last.line;
+  const line = choices[Math.floor(Math.random() * choices.length)];
+  save(KEYS.headline, { date, line });
+  return line;
+}
+
+// drop any opening sentence of the quip that the main headline already says
+function unrepeated(quip, headline) {
+  const sentences = text => text.match(/[^.!?]+[.!?]*\s*/g) || [];
+  const plain = text => text.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+  const said = new Set(sentences(headline).map(plain));
+  const rest = sentences(quip);
+  while (rest.length && said.has(plain(rest[0]))) rest.shift();
+  return rest.join("").trim();
+}
+
+/* ---------- forecast ---------- */
+const HOURLY = "temperature_2m,relative_humidity_2m,precipitation_probability,precipitation,wind_speed_10m,wind_gusts_10m,uv_index,dew_point_2m,weather_code";
+
+async function getJSON(url) {
+  const stop = new AbortController();
+  const timer = setTimeout(() => stop.abort(), 10000);
+  try {
+    const res = await fetch(url, { signal: stop.signal });
+    if (!res.ok) throw new Error(res.status);
+    return await res.json();
+  } finally { clearTimeout(timer); }
+}
+
+const placeKey = p => `${p.lat.toFixed(2)},${p.lon.toFixed(2)}`;
+
+async function forecast(place) {
+  const url = "https://api.open-meteo.com/v1/forecast?" + new URLSearchParams({
+    latitude: place.lat.toFixed(3), longitude: place.lon.toFixed(3),
+    hourly: HOURLY, daily: "uv_index_max,sunset", timezone: "auto", forecast_days: "3"
+  });
+  try {
+    const data = await getJSON(url);
+    save(KEYS.cache, { key: placeKey(place), at: Date.now(), data });
+    return { data, savedAt: null };
+  } catch (error) {
+    const old = load(KEYS.cache);
+    if (old && old.key === placeKey(place)) return { data: old.data, savedAt: old.at };
+    throw error;
+  }
+}
+
+/* Today at the forecast location. */
+function pickDay(data, now = Date.now()) {
+  const date = new Date(now + data.utc_offset_seconds * 1000).toISOString().slice(0, 10);
+  const index = data.daily.time.indexOf(date);
+  if (index < 0) return null;
+
+  const h = data.hourly;
+  const day = [];
+  h.time.forEach((time, i) => {
+    if (!time.startsWith(date) || h.temperature_2m[i] == null) return;
+    day.push({
+      h: Number(time.slice(11, 13)),
+      t: h.temperature_2m[i], rh: h.relative_humidity_2m[i],
+      pp: h.precipitation_probability[i], mm: h.precipitation[i],
+      w: h.wind_speed_10m[i], g: h.wind_gusts_10m[i], uv: h.uv_index[i], dew: h.dew_point_2m?.[i], code: h.weather_code?.[i]
+    });
+  });
+  const slots = RULES.slots
+    .map(slot => ({ ...slot, hours: day.filter(x => x.h >= slot.from && x.h < slot.to) }))
+    .filter(slot => slot.hours.length);
+  if (!slots.length) return null;
+  return {
+    date, slots,
+    high: Math.max(...day.map(x => x.t)),
+    low: Math.min(...day.map(x => x.t)),
+    uvMax: data.daily.uv_index_max[index],
+    sunset: data.daily.sunset?.[index],
+    zone: data.timezone
+  };
+}
+
+/* ---------- screens ---------- */
+let screen = 0;   // bumps on every screen change so late fetches are ignored
+
+function show(...nodes) {
+  $("main").replaceChildren(...nodes.filter(Boolean));
+  window.scrollTo(0, 0);
+}
+
+function message(text, ...buttons) {
+  show(el("p", { class: "row" }, text), el("div", { class: "actions" }, ...buttons));
+}
+
+const clock = h => `${h % 12 || 12}${h % 24 < 12 ? "am" : "pm"}`;
+
+// [14, 15, 16, 20] -> "2pm–5pm, 8pm–9pm"
+function spells(hours) {
+  const runs = [];
+  for (const h of hours) {
+    if (runs.length && runs.at(-1)[1] === h) runs.at(-1)[1] = h + 1;
+    else runs.push([h, h + 1]);
+  }
+  return runs.map(([from, to]) => `${clock(from)}–${clock(to)}`).join(", ");
+}
+
+const quiet = text => el("span", { class: "quiet" }, text);
+const reading = (name, value, units, after) =>
+  el("span", { class: "unbroken" }, quiet(name + " "), showTemp(value, units), after);
+function frizzWord(peak) {
+  const { word, accent } = RULES.dewPoint.find(b => Math.round(peak) < b.belowC);
+  return el("span", { class: accent ? "unbroken alert" : "unbroken" }, word);
+}
+
+// average over the Daytime slot; peak, and so the verdict, over the whole day
+function dewPoint(slots, units) {
+  const dews = known((slots.find(s => s.name === "Daytime")?.hours || []).map(h => h.dew));
+  const hours = slots.flatMap(s => s.hours);
+  const peak = maxOf(hours.map(h => h.dew));
+  if (peak == null) return "–";
+  const at = hours.find(h => h.dew === peak).h;
+  return el("span", {},
+    reading("avg", dews.length ? mean(dews) : null, units), " · ",
+    reading("peak", peak, units, ` at ${clock(at)}`), " · ",
+    frizzWord(peak));
+}
+
+// "2026-12-08T15:58" is already local to the place
+const timeOf = stamp => stamp ? clock(Number(stamp.slice(11, 13))).replace(/(?=[ap]m)/, ":" + stamp.slice(14, 16)) : "–";
+
+// one arm, turned six times
+const snowflake = () => symbol("M0 0V-11M-3 -10L0 -7L3 -10", "Snow");   // two barbs
+const iceCrystal = () => symbol("M0 0V-11M-2.5 -7H2.5", "Ice");         // one tick
+
+function symbol(shape, name) {
+  const ns = "http://www.w3.org/2000/svg";
+  const svg = document.createElementNS(ns, "svg");
+  svg.setAttribute("viewBox", "-12 -12 24 24");
+  svg.setAttribute("class", "flake");
+  svg.setAttribute("role", "img");
+  svg.setAttribute("aria-label", name);
+  for (let turn = 0; turn < 360; turn += 60) {
+    const arm = document.createElementNS(ns, "path");
+    arm.setAttribute("d", shape);
+    arm.setAttribute("transform", `rotate(${turn})`);
+    svg.append(arm);
+  }
+  return svg;
+}
+
+function renderToday(day, place, savedAt) {
+  const prefs = load(KEYS.prefs);
+  const u = prefs.units;
+  const a = advise(day.slots, prefs);
+  const date = new Date(day.date + "T12:00").toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "short" });
+  $("place").textContent = `${place.name} · ${date}`;
+
+  const line = (label, text, mark) => el("div", { class: "line" },
+    el("span", { class: "label" }, label), el("div", { class: mark ? "mark" : null }, text));
+
+  const snowing = day.slots.some(s => s.hours.some(h => isWet(h) && h.t <= RULES.rain.snowAtOrBelowC));
+  const icy = day.slots.some(s => s.hours.some(h => h.t <= RULES.ice.atOrBelowC));
+  const choices = snowing ? RULES.conditionHeadlines.freezingSnowy : headlineChoices(a, day, place.lat ?? 1, place.country);
+  const quip = unrepeated(pickHeadline(choices, day.date), a.headline);
+  const [lowFeel, highFeel] = [showTemp(a.low, u), showTemp(a.high, u)];
+  const chance = a.whole.pp == null ? "" : `${Math.round(a.whole.pp)}% · `;
+  const rain = chance + (a.wetHours.length ? `${a.kind} ${spells(a.wetHours)}` : "none expected");
+  const wind = `${showSpeed(a.whole.wind, u)} ${speedUnit(u)}` +
+    (a.noUmbrella ? `. No umbrella: gusts ${showSpeed(a.wetGust, u)}.` : "");
+
+  const slot = ({ name, label, hours }, i) => el("div", { class: "slot" },
+    el("span", { class: "when" }, el("b", {}, name), el("span", { class: "hours" }, label)),
+    el("span", { class: "feel" }, showTemp(a.parts[i].feel, u)),
+    el("span", { class: "drop" },
+      a.parts[i].wet && el("i", { "aria-hidden": "true" }),
+      a.parts[i].wet && el("span", { class: "label" }, hours.some(h => isWet(h) && h.t <= RULES.rain.snowAtOrBelowC) ? "snow" : "rain")));
+
+  show(
+    el("div", { class: "row temps" },
+      el("div", { class: "today" }, el("span", { class: "label" }, "Today"), el("h2", { class: "headline" }, a.headline, snowing && " ", snowing && snowflake())),
+      el("div", { class: "air" },
+        el("span", { class: "high" }, showTemp(day.high, u)), " ",
+        el("span", { class: "low" }, "/ " + showTemp(day.low, u)),
+        el("p", { class: "caption" }, "air temp")),
+      el("p", { class: "quip" }, quip)),
+    line("Feels", lowFeel === highFeel ? lowFeel : `${lowFeel} to ${highFeel}`),
+    el("div", { class: "slots" }, ...day.slots.map(slot)),
+    line("Wear", a.wear),
+    line("Avoid", a.avoid, a.warning),
+    line(a.kind === "snow" ? "Snow" : "Rain", snowing ? el("span", {}, snowflake(), " ", rain) : rain, a.wetHours.length > 0),
+    icy && line("Ice", el("span", {}, iceCrystal(), " Ice risk"), true),
+    line("Wind", wind, a.noUmbrella),
+    line("UV", day.uvMax == null ? "–" : String(Math.round(day.uvMax)), day.uvMax > RULES.uv.above),
+    line("Frizz point", dewPoint(day.slots, u)),
+    line("Sunset", timeOf(day.sunset)),
+    savedAt && el("p", { class: "note mark" },
+      `Offline. Forecast saved ${new Date(savedAt).toLocaleString(undefined, { weekday: "short", hour: "2-digit", minute: "2-digit" })}.`)
+  );
+}
+
+const locate = () => new Promise((resolve, reject) => {
+  if (!navigator.geolocation) return reject(new Error("unsupported"));
+  navigator.geolocation.getCurrentPosition(
+    pos => resolve({ lat: pos.coords.latitude, lon: pos.coords.longitude, name: "Your location", auto: true }),
+    reject, { timeout: 10000, maximumAge: 15 * 60 * 1000 });
+});
+
+async function start() {
+  const mine = ++screen;
+  const prefs = load(KEYS.prefs);
+  if (!prefs) return renderSettings(true);
+  $("settings").hidden = false;
+  $("place").textContent = "";
+  message("Reading the sky.", el("button", { class: "link", type: "button", onclick: renderPlace }, "Type a town instead"));
+
+  let place = load(KEYS.place);
+  if (!place || place.auto) {
+    try { place = await locate(); save(KEYS.place, place); }
+    catch { if (mine === screen && !place) return renderPlace(); }
+  }
+  if (mine !== screen) return;
+
+  const retry = () => el("button", { type: "button", onclick: start }, "Retry");
+  try {
+    const { data, savedAt } = await forecast(place);
+    if (mine !== screen) return;
+    const day = pickDay(data);
+    if (!day) return message("The saved forecast is out of date. Connect and retry.", retry());
+    renderToday(day, place, savedAt);
+  } catch {
+    if (mine === screen) message("No forecast. Check your connection.", retry());
+  }
+}
+
+function renderPlace() {
+  screen++;
+  $("place").textContent = "";
+  const input = el("input", { type: "search", id: "town", placeholder: "Murcia", autocomplete: "off", "aria-label": "Town" });
+  const results = el("div", { class: "results" });
+  const form = el("form", { class: "search" }, input, el("button", { type: "submit" }, "Find"));
+  let latest = 0;
+
+  form.addEventListener("submit", async event => {
+    event.preventDefault();
+    const name = input.value.trim();
+    if (!name) return;
+    const mine = ++latest;
+    results.replaceChildren(el("p", { class: "note" }, "Looking."));
+    try {
+      const data = await getJSON("https://geocoding-api.open-meteo.com/v1/search?" +
+        new URLSearchParams({ name, count: "6", language: (navigator.language || "en").slice(0, 2) }));
+      if (mine !== latest) return;
+      if (!data.results) return results.replaceChildren(el("p", { class: "note" }, "No such town."));
+      results.replaceChildren(...data.results.map(r => el("button", {
+        type: "button",
+        onclick: () => { save(KEYS.place, { lat: r.latitude, lon: r.longitude, name: r.name, country: r.country_code, auto: false }); start(); }
+      }, [r.name, r.admin1, r.country].filter(Boolean).join(", "))));
+    } catch {
+      if (mine === latest) results.replaceChildren(el("p", { class: "note mark" }, "Search failed. Check your connection."));
+    }
+  });
+
+  show(
+    el("h2", { class: "row" }, "Where are you?"),
+    form, results,
+    el("div", { class: "actions" },
+      el("button", { class: "link", type: "button", onclick: () => { save(KEYS.place, null); start(); } }, "Use my location"))
+  );
+}
+
+/* colour picker: hue strip, saturation/brightness field, hex */
+function toHsv(hex) {
+  const [r, g, b] = channels(hex).map(c => c / 255);
+  const max = Math.max(r, g, b), d = max - Math.min(r, g, b);
+  const h = !d ? 0 : max === r ? ((g - b) / d + 6) % 6 : max === g ? (b - r) / d + 2 : (r - g) / d + 4;
+  return [h * 60, max ? d / max : 0, max];
+}
+function toHex(h, s, v) {
+  return "#" + [5, 3, 1].map(n => {
+    const k = (n + h / 60) % 6;
+    return Math.round(255 * v * (1 - s * Math.max(0, Math.min(k, 4 - k, 1)))).toString(16).padStart(2, "0");
+  }).join("").toUpperCase();
+}
+
+let syncPicker = () => {};
+
+function customise() {
+  let h, s, v;
+  const dot = el("i");
+  const field = el("div", { class: "spectrum", tabindex: "0", role: "application",
+    "aria-label": "Saturation and brightness. Use the arrow keys." }, dot);
+  const hue = el("input", { type: "range", min: "0", max: "359", "aria-label": "Hue" });
+  const hex = el("input", { type: "text", maxlength: "7", spellcheck: "false", autocomplete: "off",
+    autocapitalize: "off", "aria-label": "Hex colour" });
+
+  function draw() {
+    field.style.background =
+      `linear-gradient(to top, #000, transparent), linear-gradient(to right, #fff, hsl(${h}, 100%, 50%))`;
+    dot.style.left = s * 100 + "%";
+    dot.style.top = (1 - v) * 100 + "%";
+    hue.value = h;
+  }
+  function sync() {
+    [h, s, v] = toHsv(accentHex());
+    hex.value = accentHex().toUpperCase();
+    draw();
+  }
+  function store(value) {
+    save(KEYS.accent, value);
+    applyAccent();
+  }
+  function fromField() {
+    hex.value = toHex(h, s, v);
+    store(hex.value);
+    draw();
+  }
+
+  const clamp = n => Math.min(1, Math.max(0, n));
+  function point(event) {
+    const box = field.getBoundingClientRect();
+    s = clamp((event.clientX - box.left) / box.width);
+    v = 1 - clamp((event.clientY - box.top) / box.height);
+    fromField();
+  }
+  field.addEventListener("pointerdown", event => { field.setPointerCapture(event.pointerId); point(event); });
+  field.addEventListener("pointermove", event => { if (field.hasPointerCapture(event.pointerId)) point(event); });
+  field.addEventListener("keydown", event => {
+    const move = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, 1], ArrowDown: [0, -1] }[event.key];
+    if (!move) return;
+    event.preventDefault();
+    s = clamp(s + move[0] * 0.02);
+    v = clamp(v + move[1] * 0.02);
+    fromField();
+  });
+  hue.addEventListener("input", () => { h = Number(hue.value); fromField(); });
+
+  // accepts F80 or FF8800, with or without #
+  const parse = text => {
+    let t = text.trim().replace(/^#/, "");
+    if (t.length === 3) t = t.replace(/./g, "$&$&");
+    return isHex("#" + t) ? "#" + t.toUpperCase() : null;
+  };
+  const typed = value => { store(value); [h, s, v] = toHsv(value); draw(); };
+  hex.addEventListener("input", () => {
+    if (hex.value.trim().replace(/^#/, "").length === 6 && parse(hex.value)) typed(parse(hex.value));
+  });
+  hex.addEventListener("change", () => {
+    if (parse(hex.value)) typed(parse(hex.value));
+    hex.value = accentHex().toUpperCase();
+  });
+  hex.addEventListener("keydown", event => {
+    if (event.key !== "Enter") return;
+    event.preventDefault();          // Enter must not submit the settings form
+    hex.dispatchEvent(new Event("change"));
+  });
+
+  syncPicker = sync;
+  sync();
+
+  const night = el("div", { class: "opts", role: "radiogroup", "aria-label": "Night mode" },
+    ...["auto", "on", "off"].map(value => el("label", {},
+      el("input", { type: "radio", name: "night", value, checked: savedNight() === value,
+        onchange: () => { save(KEYS.night, value); applyAccent(); sync(); } }),
+      el("span", {}, value))));
+
+  return el("fieldset", {},
+    el("legend", {}, "Customise"),
+    el("p", { class: "label sub" }, "Night mode"),
+    night,
+    el("p", { class: "label sub" }, "Accent colour"),
+    el("div", { class: "picker" }, field, hue,
+      el("label", { class: "hex" }, el("span", { class: "label" }, "Hex"), hex)),
+    el("button", { class: "link", type: "button", onclick: () => { store(null); sync(); } }, "Reset to default"));
+}
+
+function renderSettings(firstRun) {
+  screen++;
+  $("settings").hidden = true;
+  $("place").textContent = firstRun ? "Five questions" : "Settings";
+  const p = load(KEYS.prefs) ||
+    { runs: "neutral", materials: [], outerwear: [], shoes: "", units: defaultUnits() };
+
+  const group = (legend, name, type, options, chosen) => el("fieldset", {},
+    el("legend", {}, legend),
+    el("div", { class: "opts" }, ...options.map(([value, text]) => el("label", {},
+      el("input", { type, name, value, checked: [].concat(chosen).includes(value) }),
+      el("span", {}, text)))));
+  const plain = list => list.map(v => [v, v]);
+
+  const form = el("form", {},
+    group("1. Do you run warm or cold?", "runs", "radio", plain(["warm", "neutral", "cold"]), p.runs),
+    group("2. Which materials do you own and wear?", "materials", "checkbox", plain(MATERIALS), p.materials),
+    group("3. Which outerwear do you own?", "outerwear", "checkbox", plain(OUTERWEAR), p.outerwear),
+    el("fieldset", {},
+      el("legend", {}, "4. Shoes you'd rather not ruin?"),
+      el("input", { type: "text", name: "shoes", value: p.shoes, maxlength: "60", placeholder: "Optional", "aria-label": "Shoes" })),
+    group("5. Units", "units", "radio",
+      [["c-kmh", "°C + km/h"], ["c-mph", "°C + mph"], ["f-mph", "°F + mph"]], p.units),
+    !firstRun && customise(),
+    el("div", { class: "actions" },
+      el("button", { type: "submit" }, "Save"),
+      !firstRun && el("button", { class: "link", type: "button", onclick: renderPlace }, "Change town"),
+      !firstRun && el("button", { class: "link", type: "button", onclick: start }, "Cancel")));
+
+  form.addEventListener("change", event => {
+    const box = event.target;
+    if (box.name !== "outerwear" || !box.checked) return;
+    form.querySelectorAll("[name=outerwear]").forEach(other => {
+      if (other !== box && (box.value === "none" || other.value === "none")) other.checked = false;
+    });
+  });
+
+  form.addEventListener("submit", event => {
+    event.preventDefault();
+    const data = new FormData(form);
+    save(KEYS.prefs, {
+      runs: data.get("runs"),
+      materials: data.getAll("materials"),
+      outerwear: data.getAll("outerwear").filter(o => o !== "none"),
+      shoes: data.get("shoes").trim(),
+      units: data.get("units")
+    });
+    start();
+  });
+
+  show(form);
+}
+
+/* ---------- install and offline ---------- */
+function icon(size) {
+  const canvas = el("canvas", { width: size, height: size });
+  const c = canvas.getContext("2d");
+  c.fillStyle = "#F2EEE5"; c.fillRect(0, 0, size, size);
+  c.fillStyle = "#1C1A17";
+  c.textAlign = "center"; c.textBaseline = "middle";
+  c.font = `${size * 0.42}px Georgia, serif`;
+  c.fillText("GG", size / 2, size * 0.5);
+  [0.76, 0.795].forEach(y => c.fillRect(size * 0.18, size * y, size * 0.64, Math.max(1, size * 0.012)));
+  return canvas.toDataURL("image/png");
+}
+
+function installable() {
+  const here = location.href.split(/[?#]/)[0];
+  const manifest = {
+    name: "Galavant Go", short_name: "Galavant Go", display: "standalone",
+    start_url: here, scope: here.replace(/[^/]*$/, ""),
+    background_color: "#F2EEE5", theme_color: "#F2EEE5",
+    icons: [192, 512].map(s => ({ src: icon(s), sizes: `${s}x${s}`, type: "image/png" }))
+  };
+  document.head.append(
+    el("link", { rel: "apple-touch-icon", href: icon(180) }),
+    el("link", { rel: "icon", href: icon(64) }));
+  if (location.protocol.startsWith("http")) {
+    document.head.append(el("link", {
+      rel: "manifest", href: "data:application/manifest+json," + encodeURIComponent(JSON.stringify(manifest))
+    }));
+    if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
+  }
+}
+
+$("settings").addEventListener("click", () => renderSettings(false));
+document.addEventListener("visibilitychange", () => {
+  if (!document.hidden && !$("settings").hidden && document.querySelector(".slot")) start();
+});
+darkQuery.addEventListener("change", () => { applyAccent(); syncPicker(); });
+applyAccent();
+installable();
+start();
+</script>
+</body>
+</html>
