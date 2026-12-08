@@ -610,6 +610,9 @@ const RULES = {
 
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Galavant Go</title>
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="icon" href="icon-192.png">
 <meta name="theme-color" content="#F2EEE5" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#14120F" media="(prefers-color-scheme: dark)">
 <meta name="mobile-web-app-capable" content="yes">
@@ -712,6 +715,8 @@ legend { float: left; width: 100%; padding-bottom: 10px; letter-spacing: .12em; 
 .hex { display: flex; gap: 10px; align-items: baseline; }
 .picker .hex input { width: 8em; text-transform: uppercase; }
 .results button { display: block; width: 100%; text-align: left; border: 0; border-bottom: 1px solid var(--rule); padding: 10px 0; }
+footer { padding-top: 22px; text-align: center; font-size: 11px; color: var(--mid); }
+footer a { color: inherit; text-underline-offset: 3px; }
 </style>
 </head>
 <body>
@@ -723,6 +728,7 @@ legend { float: left; width: 100%; padding-bottom: 10px; letter-spacing: .12em; 
   </div>
 </header>
 <main id="main" aria-live="polite"></main>
+<footer><a href="https://open-meteo.com/" target="_blank" rel="noopener">Forecast data by Open-Meteo.com</a><br><a href="about.html">About</a></footer>
 <noscript>Galavant Go needs JavaScript.</noscript>
 
 <script>
@@ -1433,35 +1439,10 @@ function renderSettings(firstRun) {
   show(form);
 }
 
-/* ---------- install and offline ---------- */
-function icon(size) {
-  const canvas = el("canvas", { width: size, height: size });
-  const c = canvas.getContext("2d");
-  c.fillStyle = "#F2EEE5"; c.fillRect(0, 0, size, size);
-  c.fillStyle = "#1C1A17";
-  c.textAlign = "center"; c.textBaseline = "middle";
-  c.font = `${size * 0.42}px Georgia, serif`;
-  c.fillText("GG", size / 2, size * 0.5);
-  [0.76, 0.795].forEach(y => c.fillRect(size * 0.18, size * y, size * 0.64, Math.max(1, size * 0.012)));
-  return canvas.toDataURL("image/png");
-}
-
+/* ---------- offline ---------- */
 function installable() {
-  const here = location.href.split(/[?#]/)[0];
-  const manifest = {
-    name: "Galavant Go", short_name: "Galavant Go", display: "standalone",
-    start_url: here, scope: here.replace(/[^/]*$/, ""),
-    background_color: "#F2EEE5", theme_color: "#F2EEE5",
-    icons: [192, 512].map(s => ({ src: icon(s), sizes: `${s}x${s}`, type: "image/png" }))
-  };
-  document.head.append(
-    el("link", { rel: "apple-touch-icon", href: icon(180) }),
-    el("link", { rel: "icon", href: icon(64) }));
-  if (location.protocol.startsWith("http")) {
-    document.head.append(el("link", {
-      rel: "manifest", href: "data:application/manifest+json," + encodeURIComponent(JSON.stringify(manifest))
-    }));
-    if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
+  if (location.protocol.startsWith("http") && "serviceWorker" in navigator) {
+    navigator.serviceWorker.register("sw.js").catch(() => {});
   }
 }
 

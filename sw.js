@@ -1,9 +1,10 @@
 // Keeps the page opening with no signal. Browsers require this to be its own file.
 const CACHE = "galavant-go";
 const PAGE = new URL("./", location).href;
+const ABOUT = new URL("about.html", location).href;
 
 self.addEventListener("install", event => {
-  event.waitUntil(caches.open(CACHE).then(c => c.add(PAGE)).then(() => self.skipWaiting()));
+  event.waitUntil(caches.open(CACHE).then(c => c.addAll([PAGE, ABOUT])).then(() => self.skipWaiting()));
 });
 self.addEventListener("activate", event => event.waitUntil(self.clients.claim()));
 
@@ -15,10 +16,10 @@ self.addEventListener("fetch", event => {
       .then(response => {
         if (response.ok) {
           const copy = response.clone();
-          caches.open(CACHE).then(c => c.put(PAGE, copy));
+          caches.open(CACHE).then(c => c.put(request, copy));
         }
         return response;
       })
-      .catch(() => caches.match(PAGE))
+      .catch(() => caches.match(request, { ignoreSearch: true }).then(hit => hit || caches.match(PAGE)))
   );
 });

@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>About — Galavant Go</title>
+<meta name="theme-color" content="#F2EEE5" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#14120F" media="(prefers-color-scheme: dark)">
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="icon" href="icon-192.png">
+<style>
+:root {
+  color-scheme: light dark;
+  --paper: #F2EEE5; --ink: #1C1A17; --mid: #6B655C; --rule: #CBC4B6; --accent: #E8622C;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme=light]) { --paper: #14120F; --ink: #EDE7DA; --mid: #938B7D; --rule: #3A352C; --accent: #F07A45; }
+}
+:root[data-theme=dark] { color-scheme: dark; --paper: #14120F; --ink: #EDE7DA; --mid: #938B7D; --rule: #3A352C; --accent: #F07A45; }
+:root[data-theme=light] { color-scheme: light; }
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html { background: var(--paper); }
+body {
+  color: var(--ink);
+  font: 16px/1.5 Georgia, 'Iowan Old Style', 'Palatino Linotype', 'Times New Roman', serif;
+  max-width: 34rem; margin: 0 auto;
+  padding: calc(14px + env(safe-area-inset-top)) 18px calc(28px + env(safe-area-inset-bottom));
+}
+header { border-bottom: 3px double var(--accent); padding-bottom: 6px; text-align: center; }
+h1 { font-weight: normal; text-transform: uppercase; letter-spacing: .18em; font-size: 15px; padding: 4px 0 8px; }
+main p { border-bottom: 1px solid var(--rule); padding: 14px 0; overflow-wrap: break-word; }
+a { color: inherit; text-underline-offset: 3px; }
+nav { padding-top: 18px; font-size: 11px; text-transform: uppercase; letter-spacing: .12em; color: var(--mid); }
+</style>
+<script>
+// same night-mode and accent choices as the forecast page
+(() => {
+  const read = key => { try { return JSON.parse(localStorage.getItem(key)); } catch { return null; } };
+  const root = document.documentElement;
+  const night = read("gg.night");
+  if (night === "on" || night === "off") {
+    root.dataset.theme = night === "on" ? "dark" : "light";
+    document.querySelectorAll("meta[name=theme-color]")
+      .forEach(m => m.setAttribute("content", night === "on" ? "#14120F" : "#F2EEE5"));
+  }
+  const accent = read("gg.accent");
+  if (typeof accent === "string" && /^#[0-9a-f]{6}$/i.test(accent)) root.style.setProperty("--accent", accent);
+})();
+</script>
+</head>
+<body>
+<header>
+  <h1>About Galavant Go</h1>
+</header>
+
+<main>
+  <p>Galavant Go tells you what to wear today, and what to leave at home.</p>
+  <p>Answer a few questions once. After that, each morning's forecast is read against what you own: wool or linen, boots or sandals, umbrella or not.</p>
+  <p>It started on a girls' trip, with everything packed except the one thing we needed. It's deliberately small: no accounts, no tracking. The name is Galavant, with a nod to "avant": ahead of the weather.</p>
+  <p>The frizz point is the dew point, which tracks how much moisture is in the air better than humidity alone, and that's what makes hair frizz. The page shows the day's average and its peak, with a verdict: "Frizz possible", "likely" or "warning". It's built with your 'do in mind.</p>
+  <p>Your answers stay on your phone. The forecast comes from Open-Meteo.com, which receives your location to fetch it. Nothing else leaves the page.</p>
+  <p>Galavant Go is free. Questions or bugs: use the Issues tab on the Galavant Go page on GitHub (<a href="https://github.com/galavantlabs/galavant-go/issues" target="_blank" rel="noopener">https://github.com/galavantlabs/galavant-go/issues</a>).</p>
+</main>
+
+<nav><a href="index.html">Back to forecast</a></nav>
+</body>
+</html>
